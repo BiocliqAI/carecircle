@@ -238,18 +238,6 @@ describe("Claude for documents and reasoning, Gemini for speech", () => {
     assert.equal(seen.length, n, "no request reached Claude");
   });
 
-  it("cleans a pasted key and checks a key against Anthropic", async () => {
-    assert.equal(claude.cleanKey(' "sk-ant-abc\n123" '), "sk-ant-abc123", "quotes, spaces and line breaks are removed");
-    assert.equal(claude.anthropicKeySource(), "env");
-    next = { status: 401 };
-    const bad = await claude.testAnthropicKey("sk-ant-bad");
-    assert.ok(!bad.ok && bad.definite && /not valid \(401\)/.test(bad.reason));
-    next = {};
-    assert.deepEqual(await claude.testAnthropicKey("sk-ant-good"), { ok: true });
-    const h = seen.at(-1)!.headers;
-    assert.match(String(h["x-api-key"] ?? h.authorization), /^(Bearer )?sk-ant-good$/, "the key being tested is the one sent");
-  });
-
   it("a HEIC photo Claude can't read is reported clearly", async () => {
     assert.equal(await ai.readPrescriptionAI("AAAA", "image/heic"), null);
     assert.match(String(ai.lastTranscribeError), /can't read this file type/);
@@ -258,7 +246,7 @@ describe("Claude for documents and reasoning, Gemini for speech", () => {
   it("a bad key and a refusal come back as readable reasons", async () => {
     next = { status: 401 };
     assert.equal(await ai.familySummaryAI({ x: 1 }), null);
-    assert.match(String(ai.lastTranscribeError), /^Anthropic API key not valid: sk-ant-tes••••••••0000, from the server's ANTHROPIC_API_KEY$/, "says which key failed and where it comes from");
+    assert.equal(ai.lastTranscribeError, "Anthropic API key not valid");
     next = { text: "", stop: "refusal" };
     assert.equal(await ai.familySummaryAI({ x: 1 }), null);
     assert.match(String(ai.lastTranscribeError), /declined/);

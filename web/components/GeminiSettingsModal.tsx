@@ -11,7 +11,7 @@ export function GeminiSettingsModal({ open, onClose }: { open: boolean; onClose:
   const [msg, setMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Anthropic (Claude): reading documents and reasoning. Gemini: speech.
-  const [claude, setClaude] = useState<{ configured: boolean; fromEnv: boolean; model: string; maskedKey: string | null; ignoredSavedKey?: string | null } | null>(null);
+  const [claude, setClaude] = useState<{ configured: boolean; fromEnv: boolean; model: string; maskedKey: string | null } | null>(null);
   const [claudeErr, setClaudeErr] = useState<string | null>(null);
   const [claudeKey, setClaudeKey] = useState("");
 
@@ -37,23 +37,10 @@ export function GeminiSettingsModal({ open, onClose }: { open: boolean; onClose:
     setBusy(true);
     setMsg(null);
     try {
-      const r = await api<{ warning?: string | null }>("/api/settings/anthropic", { body: { apiKey: claudeKey.trim() } });
-      setMsg(r.warning ? { type: "error", text: r.warning } : { type: "success", text: "Anthropic API key checked and saved. Claude now reads documents and does the reasoning." });
+      await api("/api/settings/anthropic", { body: { apiKey: claudeKey.trim() } });
+      setMsg({ type: "success", text: "Anthropic API key saved. Claude now reads documents and does the reasoning." });
       setClaudeKey("");
       await loadClaude();
-    } catch (e) {
-      setMsg({ type: "error", text: (e as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function testClaude() {
-    setBusy(true);
-    setMsg(null);
-    try {
-      await api("/api/settings/anthropic", { body: { test: true } });
-      setMsg({ type: "success", text: "The Anthropic key works." });
     } catch (e) {
       setMsg({ type: "error", text: (e as Error).message });
     } finally {
@@ -114,18 +101,7 @@ export function GeminiSettingsModal({ open, onClose }: { open: boolean; onClose:
                 <div><b>Status: </b><span className={`badge ${claude.configured ? "good" : ""}`}>{claude.configured ? "🟢 Claude active" : "⚪ Not configured: Gemini does this instead"}</span></div>
                 <span className="badge brand">{claude.model}</span>
               </div>
-              {claude.maskedKey && (
-                <div className="row between" style={{ marginTop: 8, gap: 8 }}>
-                  <div style={{ fontSize: 13, color: "var(--ink-2)" }}>Active key: <code>{claude.maskedKey}</code>{claude.fromEnv ? " (from the server's ANTHROPIC_API_KEY)" : " (saved here)"}</div>
-                  <button className="btn sm" onClick={testClaude} disabled={busy}>Test key</button>
-                </div>
-              )}
-              {claude.fromEnv && (
-                <div style={{ marginTop: 8, fontSize: 13, color: "var(--ink-2)" }}>
-                  This key is set on the server, so it can't be changed here. Change <code>ANTHROPIC_API_KEY</code> where the app is hosted and redeploy.
-                  {claude.ignoredSavedKey && <> A different key saved here (<code>{claude.ignoredSavedKey}</code>) is not used.</>}
-                </div>
-              )}
+              {claude.maskedKey && <div style={{ marginTop: 8, fontSize: 13, color: "var(--ink-2)" }}>Active key: <code>{claude.maskedKey}</code>{claude.fromEnv ? " (from ANTHROPIC_API_KEY)" : ""}</div>}
             </>
           ) : <small className="muted">{claudeErr ?? "Loading…"}</small>}
         </div>

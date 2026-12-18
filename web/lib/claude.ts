@@ -8,46 +8,15 @@ import { getSetting, setSetting } from "./db";
 export type AIPart = { type: "text"; text: string } | { type: "image" | "document" | "audio"; data: string; mime_type: string };
 export type Effort = "low" | "medium" | "high";
 
-/** A pasted key, cleaned: spaces, line breaks and surrounding quotes (common in hosting dashboards) removed. */
-export const cleanKey = (k: string | null | undefined): string => (k ?? "").replace(/\s+/g, "").replace(/^["'`]+|["'`]+$/g, "");
-
-/** Where the key in use comes from. The server's ANTHROPIC_API_KEY wins over a key saved in Clinic settings. */
-export function anthropicKeySource(): "env" | "saved" | null {
-  if (cleanKey(process.env.ANTHROPIC_API_KEY)) return "env";
-  return cleanKey(getSetting("anthropic_api_key")) ? "saved" : null;
-}
-
 export function getAnthropicApiKey(): string | null {
-  return cleanKey(process.env.ANTHROPIC_API_KEY) || cleanKey(getSetting("anthropic_api_key")) || null;
+  const env = process.env.ANTHROPIC_API_KEY?.trim();
+  if (env) return env;
+  const db = getSetting("anthropic_api_key")?.trim();
+  return db || null;
 }
 
 export function setAnthropicApiKey(key: string): void {
-  setSetting("anthropic_api_key", cleanKey(key));
-}
-
-export const maskKey = (k: string): string => `${k.slice(0, 10)}••••••••${k.slice(-4)}`;
-
-/** Which key is in use, for messages: "sk-ant-api••••••••abcd, from the server's ANTHROPIC_API_KEY". */
-export function keyInUse(): string {
-  const k = getAnthropicApiKey();
-  if (!k) return "no key";
-  return `${maskKey(k)}, ${anthropicKeySource() === "env" ? "from the server's ANTHROPIC_API_KEY" : "saved in Clinic settings"}`;
-}
-
-/**
- * Checks a key against the API without spending tokens. `definite` is true when Anthropic itself refused the key;
- * false when it couldn't be reached (network, outage), so the key may still be good.
- */
-export async function testAnthropicKey(key: string): Promise<{ ok: true } | { ok: false; definite: boolean; reason: string }> {
-  try {
-    await new Anthropic({ apiKey: cleanKey(key), maxRetries: 1, timeout: 20_000 }).models.retrieve(getClaudeModel());
-    return { ok: true };
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) return { ok: false, definite: true, reason: "Anthropic says this key is not valid (401). Check it was copied whole, has not been revoked, and that its workspace has credit." };
-    if (e instanceof Anthropic.PermissionDeniedError) return { ok: false, definite: true, reason: `This key has no access to ${getClaudeModel()} (403).` };
-    if (e instanceof Anthropic.NotFoundError) return { ok: false, definite: true, reason: `The key works, but the model ${getClaudeModel()} was not found (check CLAUDE_MODEL).` };
-    return { ok: false, definite: false, reason: `Anthropic couldn't be reached to check the key (${claudeError(e)}).` };
-  }
+  setSetting("anthropic_api_key", key.trim());
 }
 
 export function isClaudeConfigured(): boolean {
@@ -102,7 +71,7 @@ function toContent(parts: AIPart[]): Anthropic.Beta.BetaContentBlockParam[] {
 
 /** The API's own reason, readable: "401 invalid x-api-key", "429 rate limited"… */
 export function claudeError(e: unknown): string {
-  if (e instanceof Anthropic.AuthenticationError) return `Anthropic API key not valid: ${keyInUse()}`;
+  if (e instanceof Anthropic.AuthenticationError) return "Anthropic API key not valid";
   if (e instanceof Anthropic.PermissionDeniedError) return "Anthropic API key has no access to this model";
   if (e instanceof Anthropic.RateLimitError) return "Anthropic rate limit reached, try again shortly";
   if (e instanceof Anthropic.APIError) return `Anthropic ${e.status ?? ""} ${e.message}`.trim().slice(0, 300);
