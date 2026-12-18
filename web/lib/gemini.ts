@@ -3,7 +3,7 @@
 // answering questions about the record — uses Claude when an Anthropic API key is set, and Gemini otherwise.
 import { createHash } from "node:crypto";
 import { historySchemaText } from "./historyspec";
-import { claudeCanRead, claudeError, claudeText, getClaudeModel, isClaudeConfigured, type AIPart, type Effort } from "./claude";
+import { claudeCanRead, claudeError, claudeText, getClaudeModel, isClaudeConfigured, jsonFrom, type AIPart, type Effort } from "./claude";
 import { all, get, getSetting, setSetting } from "./db";
 import { now } from "./clock";
 import { getPatient, getUser, latestVisit, listPatients } from "./engine";
@@ -837,7 +837,11 @@ Input JSON: {"body": string, "quick": string[]} where quick are short reply-butt
 
 /** Answers a doctor's question from one patient's compact record. The reply is a short answer, the facts it rests on,
  *  and a plan for the chart (series names only: the numbers plotted are read from the database, never from here). */
-export async function askRecordAI(context: unknown, question: string): Promise<{ answer?: unknown; facts?: unknown; chart?: unknown; note?: unknown } | null> {
+/** How long "Ask the record" waits for the AI before showing the numbers and chart instead. */
+export const ASK_TIMEOUT_MS = 50_000;
+
+/** The AI's answer, or why there is none ("unreadable" when the reply wasn't the JSON asked for). */
+export async function askRecordAI(context: unknown, question: string): Promise<{ answer?: unknown; facts?: unknown; chart?: unknown; note?: unknown } | { failed: string }> {
   const system = `You answer a doctor's question about ONE patient, using ONLY the record given (JSON). The record has dated medicine changes, daily averages of readings, daily fluid intake and urine output totals (fluidPerDay: [date, intake ml, urine ml]), daily water-tablet (diuretic) doses (diureticPerDay: [date, total mg, drugs]), lab values, weekly adherence, alerts, symptoms, visits and the current plan.
 
 Return JSON: {"answer": "2-5 plain sentences answering the question, quoting dates and values from the record exactly", "facts": ["up to 5 short facts with date and value that the answer rests on, e.g. 'Creatinine 2.0 on 12 Jun, 3.0 on 4 Oct'"], "chart": {"series": [up to 3 names from availableChartSeries that best show the answer], "days": number of days of history to plot} | null, "note": "one short caution, such as thin data or a gap, or null"}
@@ -850,12 +854,13 @@ Rules:
 - When asked about the effect of a medicine change, show the readings before and after the change date from the record and say only what the numbers show. You may note that other changes happened around the same time. Do not claim cause.
 - You are not prescribing. Never recommend starting, stopping or changing a medicine, and never advise on treatment. Describe what the record shows.
 - Today's date is in the record. Choose chart "days" so the period in question is visible with some history before it (up to 3650 days; for "since the start" or "all values", cover back to the first value).`;
-  const text = await aiCall(system, [{ type: "text", text: JSON.stringify({ record: context, question }) }], true);
-  if (!text) return null;
+  // A short answer: low effort and a modest limit keep it inside the time the screen waits (ASK_TIMEOUT_MS).
+  const text = await aiCall(system, [{ type: "text", text: JSON.stringify({ record: context, question }) }], true, "low", { maxTokens: 8000, timeoutMs: ASK_TIMEOUT_MS - 5_000 });
+  if (!text) return { failed: lastTranscribeError || "The AI returned nothing" };
   try {
-    return JSON.parse(text.replace(/^```json\s*|\s*```$/g, "")) as { answer?: unknown; facts?: unknown; chart?: unknown; note?: unknown };
+    return JSON.parse(jsonFrom(text)) as { answer?: unknown; facts?: unknown; chart?: unknown; note?: unknown };
   } catch {
-    return null;
+    return { failed: "unreadable" };
   }
 }
 
