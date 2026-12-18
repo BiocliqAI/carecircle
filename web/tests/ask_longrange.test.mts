@@ -38,5 +38,20 @@ describe("asking the record about a long period", () => {
     const chart = ask.buildChart(pid, ["ntprobnp"], 1825, T)!;
     assert.equal(chart.panels[0].points.length, 4, "the chart reaches back to 2024");
     assert.equal(ask.cleanSpec({ series: ["ntprobnp"], days: 5000 })!.days, ask.MAX_DAYS);
+
+    // Without AI, "when did it start" charts the whole record, starting just before the first value.
+    assert.equal(ask.questionDays("When did creatinine start rising?"), ask.MAX_DAYS);
+    assert.equal(ask.questionDays("creatinine last 3 months"), 90, "a stated period still wins");
+    assert.equal(ask.questionDays("how is creatinine?"), 120);
+    const whole = ask.buildChart(pid, ["creatinine"], ask.MAX_DAYS, T)!;
+    assert.equal(whole.panels[0].points.length, 90, "every creatinine value since 2023");
+    assert.ok(whole.from > at("2023-10-01") && whole.from < at("2023-10-29"), "the axis starts just before the first value, not ten years back");
+    const a = await ask.askRecord(pid, "When did creatinine start rising?", T);
+    assert.match(a.answer, /^AI is off/);
+    assert.match(a.facts[0], /over 90 readings/);
+
+    assert.equal(ask.whyNoAI("timeout"), "The AI did not answer within 50 seconds");
+    assert.equal(ask.whyNoAI("unreadable"), "The AI's answer could not be read");
+    assert.equal(ask.whyNoAI("Anthropic rate limit reached, try again shortly"), "The AI could not answer (Anthropic rate limit reached, try again shortly)");
   });
 });

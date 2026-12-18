@@ -42,7 +42,7 @@ export const MAX_DAYS = 3650;
 
 /** Plotted points for the chosen series, straight from the database. */
 export function buildChart(pid: string, names: string[], days: number, t: number): ChartData | null {
-  const from = t - Math.max(7, Math.min(MAX_DAYS, days)) * DAY;
+  let from = t - Math.max(7, Math.min(MAX_DAYS, days)) * DAY;
   const panels: Panel[] = [];
   for (const n of [...new Set(names)].slice(0, 3)) {
     if ((VITALS as string[]).includes(n)) {
@@ -57,6 +57,9 @@ export function buildChart(pid: string, names: string[], days: number, t: number
     }
   }
   if (!panels.length) return null;
+  // A long range (e.g. "the whole record") starts a little before the first value, not years of empty axis before it.
+  const first = Math.min(...panels.flatMap((p) => p.points.map((x) => x.t)));
+  if (days > 365 && first - from > 30 * DAY) from = Math.max(from, first - 14 * DAY);
   const changes = medChanges(pid, from, t).map((c) => ({ at: c.at, med_name: c.med_name, change: c.change, new_dose: c.new_dose ?? null, prescriber: c.prescriber, status: c.status }));
   return { from, to: t, panels, changes };
 }
@@ -143,7 +146,9 @@ export function questionSeries(q: string): string[] { return KEYWORDS.filter(([r
 export function questionDays(q: string): number {
   const m = q.toLowerCase().match(/(\d+)\s*(day|week|month|year)s?/);
   if (m) return Math.min(MAX_DAYS, Number(m[1]) * ({ day: 1, week: 7, month: 30, year: 365 } as Record<string, number>)[m[2]]);
-  return /since (the )?last visit/.test(q.toLowerCase()) ? 60 : 120;
+  if (/since (the )?last visit/.test(q.toLowerCase())) return 60;
+  // "When did it start rising?", "first", "ever", "all values": the answer may lie years back, so chart the whole record.
+  return /\b(start(ed|ing)?|began|begin|since when|first|ever|all (the )?(values|readings|results)|whole|entire|history)\b/i.test(q) ? MAX_DAYS : 120;
 }
 
 export function statsFor(c: ChartData): string[] {
@@ -166,8 +171,9 @@ export function cleanSpec(raw: unknown): { series: string[]; days: number } | nu
 /** `fresh` reads the record again even when the same question was answered before on an unchanged record. */
 export async function askRecord(pid: string, question: string, t: number, opts: { fresh?: boolean } = {}): Promise<Answer> {
   const q = question.trim().slice(0, 400);
-  const { isAIConfigured, askRecordAI } = await import("./gemini");
+  const { isAIConfigured, askRecordAI, ASK_TIMEOUT_MS } = await import("./gemini");
   const aiOn = isAIConfigured();
+  let aiFailure = "";
   if (aiOn) {
     const context = buildContext(pid, t);
     // The same question about an unchanged record has the same answer: reuse it instead of asking the AI again.
@@ -175,8 +181,15 @@ export async function askRecord(pid: string, question: string, t: number, opts: 
     const prev = get<{ id: number; at: number }>("SELECT id, at FROM record_questions WHERE patient_id = ? AND ctx_hash = ? AND via = 'ai' ORDER BY at DESC LIMIT 1", pid, ctxHash);
     const saved = prev && !opts.fresh ? getQuestion(pid, prev.id) : null;
     if (saved) return { via: "ai", answer: saved.answer, facts: saved.facts, chart: saved.chart, note: saved.note, reusedFrom: saved.at, ctxHash };
-    const ai = await Promise.race([askRecordAI(context, q), new Promise<null>((r) => setTimeout(() => r(null), 50_000))]).catch(() => null);
-    if (ai && typeof ai.answer === "string" && ai.answer.trim()) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ai = await Promise.race([
+      askRecordAI(context, q),
+      new Promise<{ failed: string }>((r) => { timer = setTimeout(() => r({ failed: "timeout" }), ASK_TIMEOUT_MS); }),
+    ]).catch((e: unknown) => ({ failed: (e as Error)?.message || "unknown error" })).finally(() => clearTimeout(timer));
+    if ("failed" in ai || typeof ai.answer !== "string" || !ai.answer.trim()) {
+      aiFailure = "failed" in ai ? ai.failed : "unreadable";
+      console.error("[ask-record] no AI answer:", aiFailure);
+    } else {
       const spec = cleanSpec(ai.chart) ?? (questionSeries(q).length ? { series: questionSeries(q), days: questionDays(q) } : null);
       return {
         ctxHash,
@@ -189,8 +202,16 @@ export async function askRecord(pid: string, question: string, t: number, opts: 
   }
   const series = questionSeries(q);
   const chart = series.length ? buildChart(pid, series, questionDays(q), t) : null;
-  if (!chart) return { via: "rules", answer: series.length ? "There are no readings for that in this period." : aiOn ? "The AI did not answer in time. Please ask again, or name a reading, for example “creatinine”, “weight” or “BP”, to see its chart." : "AI is off, so I can only chart what the question names. Try naming a reading, for example “creatinine”, “weight” or “BP”, or switch Gemini on in Clinic settings for written answers.", facts: [], chart: null, note: null };
-  return { via: "rules", answer: aiOn ? "The AI did not answer in time, so here are the numbers and the chart for what you asked about. You can ask again, or ask something narrower." : "AI is off, so here are the numbers and the chart for what you asked about.", facts: statsFor(chart), chart, note: null };
+  const why = aiOn ? whyNoAI(aiFailure) : "AI is off";
+  if (!chart) return { via: "rules", answer: series.length ? "There are no readings for that in this period." : aiOn ? `${why}. Please ask again, or name a reading, for example “creatinine”, “weight” or “BP”, to see its chart.` : "AI is off, so I can only chart what the question names. Try naming a reading, for example “creatinine”, “weight” or “BP”, or switch Gemini on in Clinic settings for written answers.", facts: [], chart: null, note: null };
+  return { via: "rules", answer: aiOn ? `${why}, so here are the numbers and the chart for what you asked about. You can ask again, or ask something narrower.` : "AI is off, so here are the numbers and the chart for what you asked about.", facts: statsFor(chart), chart, note: null };
+}
+
+/** The opening of the fallback answer: what actually went wrong with the AI. */
+export function whyNoAI(failure: string): string {
+  if (failure === "timeout") return "The AI did not answer within 50 seconds";
+  if (failure === "unreadable") return "The AI's answer could not be read";
+  return failure ? `The AI could not answer (${failure.replace(/[.\s]+$/, "")})` : "The AI did not answer";
 }
 
 

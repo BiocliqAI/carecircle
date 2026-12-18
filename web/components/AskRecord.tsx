@@ -134,7 +134,7 @@ function AnswerView({ q, res, at, by }: { q: string; res: { answer: string; fact
       )}
       {res.note && <div className="ask-note">ℹ️ {res.note}</div>}
       {res.reusedFrom && <div className="v2-sub" style={{ fontSize: 12, marginTop: 8 }}>↺ Asked before on {fmtDateTime(res.reusedFrom)} and nothing in the record has changed since, so that answer is shown.</div>}
-      <div className="v2-sub" style={{ fontSize: 12, marginTop: 8 }}>{res.via === "ai" ? "✨ Read by AI from the record. " : "Statistics from the record (AI is off). "}It shows what the record says, not advice. Check anything important against the chart. · {fmtDateTime(at)}{by ? ` · asked by ${by}` : ""}</div>
+      <div className="v2-sub" style={{ fontSize: 12, marginTop: 8 }}>{res.via === "ai" ? "✨ Read by AI from the record. " : "Statistics from the record, not read by AI. "}It shows what the record says, not advice. Check anything important against the chart. · {fmtDateTime(at)}{by ? ` · asked by ${by}` : ""}</div>
     </div>
   );
 }
