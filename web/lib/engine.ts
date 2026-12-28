@@ -215,6 +215,12 @@ function planItems(plan: CarePlan): PlanItem[] {
   ];
 }
 
+/** Makes room for a plan that starts at `t`: removes what was still to come, including what a pause cancelled. Those
+ *  rows would otherwise hold their slot (patient, item, due time) and ensureTasks would skip the new plan's task. */
+function clearUpcomingTasks(pid: string, t: number) {
+  run("DELETE FROM tasks WHERE patient_id = ? AND status IN ('PENDING','CANCELLED') AND due_at > ?", pid, t);
+}
+
 /** Idempotently materialise tasks from each visit's care plan up to a 2-day horizon. */
 export function ensureTasks(pid: string, t: number) {
   const horizon = dayStart(t) + 2 * DAY;
@@ -1268,7 +1274,7 @@ export function createVisit(pid: string, doctorId: string, data: VisitInput, t: 
       return;
     }
     // Replace not-yet-due tasks from the previous plan with the new plan's schedule.
-    run("DELETE FROM tasks WHERE patient_id = ? AND status = 'PENDING' AND due_at > ?", pid, t);
+    clearUpcomingTasks(pid, t);
     if (planPausedSince(pid)) {
       run("DELETE FROM settings WHERE key = ?", `paused:${pid}`);
       audit(t, doctorId, "CARE_PLAN_STARTED", "visit", id, { via: "visit" });
@@ -1289,7 +1295,8 @@ export function startCarePlan(pid: string, t: number, actor: string): { visitId:
   if (!v) throw new Error("Record a visit first");
   tx(() => {
     run("DELETE FROM settings WHERE key = ?", `paused:${pid}`);
-    run("UPDATE tasks SET status = 'CANCELLED' WHERE patient_id = ? AND status = 'PENDING'", pid);
+    run("UPDATE tasks SET status = 'CANCELLED' WHERE patient_id = ? AND status = 'PENDING' AND due_at <= ?", pid, t);
+    clearUpcomingTasks(pid, t);
     setSetting(`gen:${pid}`, String(t));
     ensureTasks(pid, t);
     audit(t, actor, "CARE_PLAN_STARTED", "visit", v.id, { visit_at: v.visit_at });
