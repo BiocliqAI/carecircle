@@ -302,7 +302,7 @@ export function PatientView({ id, embedded = false }: { id: string; embedded?: b
 
           {activeTab === "timeline" && <Timeline items={d.timeline} />}
 
-          {activeTab === "plan" && <PlanTab d={d} canEdit={clinician || d.viewer.isCaregiverHere} onChange={load} />}
+          {activeTab === "plan" && <PlanTab d={d} clinician={clinician} canEdit={clinician || d.viewer.isCaregiverHere} onChange={load} />}
         </>
       )}
       <DocumentOcrModal
@@ -441,7 +441,7 @@ export function Timeline({ items }: { items: TL[] }) {
   );
 }
 
-export function PlanTab({ d, canEdit, onChange }: { d: Data; canEdit: boolean; onChange: () => void }) {
+export function PlanTab({ d, clinician, canEdit, onChange }: { d: Data; clinician: boolean; canEdit: boolean; onChange: () => void }) {
   const cur = d.current!;
   const p = cur.plan;
   const th = p.thresholds;
@@ -492,7 +492,7 @@ export function PlanTab({ d, canEdit, onChange }: { d: Data; canEdit: boolean; o
         <p style={{ marginTop: 4 }}>{cur.notes}</p>
       </div>
       <div className="stack gap16">
-      <CareTeamPanel team={d.careTeam} pid={d.patient.id} canEdit={canEdit} onChange={onChange} />
+      <CareTeamPanel team={d.careTeam} pid={d.patient.id} canEdit={clinician} onChange={onChange} />
       <BaselineCard b={d.baseline} pid={d.patient.id} canEdit={canEdit} now={d.now} />
       {d.consents.length > 0 && <OnboardingCard d={d} />}
       <div className="card">

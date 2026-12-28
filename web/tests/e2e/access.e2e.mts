@@ -986,7 +986,7 @@ await app.stop();
   await bad.test("SEC-09", "AI failure (invalid keys)", async () => {
     const demo = (await bad.api(null, "GET", "/api/demo")).data;
     assert.equal(demo.ai, true, "AI considered on with the invalid keys");
-    assert.ok((await bad.api(null, "GET", "/api/settings/gemini")).data.maskedKey?.endsWith("0000"), "talking to this suite's server");
+    assert.ok((await bad.api("u_dr_rao", "GET", "/api/settings/gemini")).data.maskedKey?.endsWith("0000"), "talking to this suite's server");
     const m0 = bad.mark();
     const t0 = Date.now();
     const s = await bad.wa.send("u_ramesh", "BP 184/112");
