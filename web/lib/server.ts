@@ -37,6 +37,9 @@ export function canView(user: UserRow, pid: string): boolean {
 
 export const isClinician = (u: UserRow | null) => !!u && (u.role === "DOCTOR" || u.role === "PA");
 
+/** The clinic's AI keys: only the clinic admin or a doctor can see or change them. */
+export const canManageAIKeys = (u: UserRow | null) => !!u && (u.role === "ADMIN" || u.role === "DOCTOR");
+
 export function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status });
 }

@@ -151,18 +151,18 @@ describe("Gemini AI Integration & Capabilities", () => {
 
   describe("API Endpoints: Settings & OCR Intake", () => {
     it("manages Gemini API key via /api/settings/gemini endpoint", async () => {
+      const { as } = await import("./session.mts");
       const { GET, POST } = await import("../app/api/settings/gemini/route.js");
       const postReq = new Request("http://localhost/api/settings/gemini", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apiKey: "AIzaSyLiveProductionTestingKey999" }),
       });
-      const postRes = await POST(postReq);
+      const postRes = await as("u_dr_dileep", () => POST(postReq));
       const postData = await postRes.json();
       assert.equal(postData.ok, true);
 
-      const getReq = new Request("http://localhost/api/settings/gemini");
-      const getRes = await GET(getReq);
+      const getRes = await as("u_dr_dileep", () => GET());
       const getData = await getRes.json();
       assert.equal(getData.configured, true);
       assert.equal(getData.model, "gemini-3.8-flash");

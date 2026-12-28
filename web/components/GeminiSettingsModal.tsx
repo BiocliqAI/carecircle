@@ -4,6 +4,7 @@ import { api } from "./client";
 
 export function GeminiSettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [configured, setConfigured] = useState(false);
+  const [statusErr, setStatusErr] = useState<string | null>(null);
   const [model, setModel] = useState("gemini-3.8-flash");
   const [maskedKey, setMaskedKey] = useState<string | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState("");
@@ -54,8 +55,11 @@ export function GeminiSettingsModal({ open, onClose }: { open: boolean; onClose:
       setConfigured(res.configured);
       setModel(res.model || "gemini-3.8-flash");
       setMaskedKey(res.maskedKey);
-    } catch {
-      // ignore
+      setStatusErr(null);
+    } catch (e) {
+      setConfigured(false);
+      setMaskedKey(null);
+      setStatusErr((e as Error).message);
     }
   }
 
@@ -117,7 +121,7 @@ export function GeminiSettingsModal({ open, onClose }: { open: boolean; onClose:
 
         <h4 style={{ margin: "0 0 8px" }}>Google Gemini: speech to text</h4>
         <div className="card" style={{ marginBottom: 16, background: configured ? "rgba(37, 211, 102, 0.08)" : "var(--bg-subtle)" }}>
-          <div className="row between">
+          {statusErr ? <small className="muted">{statusErr}</small> : <div className="row between">
             <div>
               <b>Status: </b>
               <span className={`badge ${configured ? "good" : ""}`}>
@@ -125,7 +129,7 @@ export function GeminiSettingsModal({ open, onClose }: { open: boolean; onClose:
               </span>
             </div>
             <span className="badge brand">{model}</span>
-          </div>
+          </div>}
           {maskedKey && (
             <div style={{ marginTop: 8, fontSize: 13, color: "var(--ink-2)" }}>
               Active key: <code>{maskedKey}</code>

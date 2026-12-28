@@ -228,7 +228,7 @@ export function PatientChart({ id }: { id: string }) {
 
           {sec === "visits" && (
             <div className="stack gap16">
-              {cur ? <PlanTab d={d} canEdit onChange={load} /> : <Empty text="No visits recorded yet." />}
+              {cur ? <PlanTab d={d} clinician canEdit onChange={load} /> : <Empty text="No visits recorded yet." />}
               <ClinicOutsideVisits pid={id} visits={d.outsideVisits} onChange={changed} />
               <NotesTab pid={id} notes={d.notes} viewerId={d.viewer.id} viewerRole={d.viewer.role} onChange={load} />
               <section className="v2-card pad"><h2 style={{ marginBottom: 8 }}>Full timeline</h2><Timeline items={d.timeline} /></section>
